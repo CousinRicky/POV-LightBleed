@@ -1,22 +1,83 @@
-/* lightbleed.inc version 1.0
+/* lightbleed.inc version 2.0-alpha.20260426
  * Persistence of Vision Raytracer scene description include file
  *
  * Light bleeding of colors in excess of rgb 1.
  *
- * Copyright © 2024 Richard Callwood III.  All rights reserved.
+ * Copyright © 2024, 2026 Richard Callwood III.  All rights reserved.
  *
  * Vers.  Date         Comments
  * -----  ----         --------
  * 1.0    2024-Feb-02  Created.
+ *        2026-Apr-21  Image type is inferred from filename extension.
+ * 2.0    2026-Apr-26  "Filler" spikes are added.
  */
 #ifndef (LightBleed_Inc_Temp) #declare LightBleed_Inc_Temp = version;
 #version max (3.7, min (3.8, version));
-#declare LIGHTBLEED_VERSION = 1.0;
+#declare LIGHTBLEED_VERSION = 2.0;
 
-#declare LTBL_EXR = 0;
-#declare LTBL_HDR = 1;
+//--------------------------------------------------------------
+
+#declare LtBl__fn_Skim = function (x) { max (0, x - 1) }
+#declare LtBl__fn_Cap = function (x) { min (1, x) }
+
+//--------------------------------------------------------------
+
+#macro LtBl__Image_map (s_File)
+  #local ltbl_Type = strlwr (substr (s_File, strlen (s_File) - 3, 4))
+  #switch (0)
+    #case (strcmp (ltbl_Type, ".exr")) exr #break
+    #case (strcmp (ltbl_Type, ".hdr")) hdr #break
+    #else #error concat ("LightBleed: ", s_File, ": unsupported image format."
+  #end
+  s_File
+#end
+
+//--------------------------------------------------------------
+
+#macro LtBl__Check_positive (s_Param, Value)
+  #if (Value <= 0)
+    #error concat ("LightBleed: ", s_Param, " is ", str (Value, 0, 3), "; it must be positive.")
+  #end
+#end
+
+//--------------------------------------------------------------
+
+#macro LtBl__Check_counting (s_Param, Value)
+  #if (Value <= 0)
+    #error concat ("LightBleed: the number of ", s_Param, " is ", str (Value, 0, 3), "; it must be 1 or more.")
+  #end
+#end
+
+//--------------------------------------------------------------
+// Simpson's rule
+#macro LtBl__Simpson (fn_Function, Start, Stop, nSteps)
+  #local ltbl_Acc = 0;
+  #local ltbl_Step = (Stop - Start) / nSteps;
+  #local ltbl_Y0 = fn_Function (Start);
+  #for (ltbl_I, 1, nSteps)
+    #local ltbl_Y1 = fn_Function (Start + ltbl_Step * (ltbl_I - 0.5));
+    #local ltbl_Y2 = fn_Function (Start + ltbl_Step * ltbl_I);
+    #local ltbl_Acc = ltbl_Acc + (ltbl_Y0 + 4 * ltbl_Y1 + ltbl_Y2) * ltbl_Step / 6;
+    #local ltbl_Y0 = ltbl_Y2;
+  #end
+  ltbl_Acc
+#end
+
+//--------------------------------------------------------------
+
+#macro LtBl__Channel (Ch)
+  #switch (Ch)
+    #case (1) red #break
+    #case (2) green #break
+    #case (3) blue #break
+  #end
+#end
+
+//==============================================================================
 
 #declare LtBl_Canvas = box { 0, <image_width, image_height, 1> }
+
+//--------------------------------------------------------------
 
 #macro LtBl_Camera()
   camera
@@ -27,126 +88,102 @@
   }
 #end
 
-#declare LtBl__fn_Skim = function (x) { max (0, x - 1) }
-#declare LtBl__fn_Cap = function (x) { min (1, x) }
+//--------------------------------------------------------------
 
-#macro LtBl_Pigment (s_Image, Type, nSpikes, Rotation, RSpike, Power, Tightness)
-  #if (Tightness <= 0)
-    #warning concat ("LtBl_Pigment(): Tightness is ", str (Tightness, 0, 3), "; it should be positive.")
-  #end
- // the falloff function:
-  #local ltbl_Rpixels = ceil (RSpike * max (image_width, image_height)); // spike length in pixels
-  #local LTBL_FADEUP = pow (Tightness, Power);
-  #local LTBL_FADEINV = 1 / (LTBL_FADEUP + 1);
-  #local LTBL_FADENORM = (LTBL_FADEUP + 1) / LTBL_FADEUP;
-  #local LtBl_fn_Falloff = function (x)
-  { (1 / (1 + LTBL_FADEUP * pow (x / ltbl_Rpixels, Power)) - LTBL_FADEINV)
-    * LTBL_FADENORM
-  }
- // Add up the brightness of all the spike layers, then take the
- // reciprocal in order to maintain the original brightness.
-  #local ltbl_Acc = 0;
-  #for (ltbl_R, 1, ltbl_Rpixels - 1)
-    #local ltbl_Acc = ltbl_Acc + LtBl_fn_Falloff (ltbl_R);
-  #end
-  #local ltbl_Dim = 1 / (1 + nSpikes * ltbl_Acc);
- // the pigment function, keeping the original anti-aliasing:
-  #local LtBl_fn_Source = function
+#macro LtBl_Pigment (s_Image, v_Spikes, Rotation, RSpike, Power, Tightness)
+  #local ltbl_Spikes = v_Spikes + <0, 0>;
+  LtBl__Check_counting ("spikes", ltbl_Spikes.x)
+  LtBl__Check_counting ("levels", ltbl_Spikes.y)
+  LtBl__Check_positive ("RSpike", RSpike)
+  LtBl__Check_positive ("Power", Power)
+  LtBl__Check_positive ("Tightness", Tightness)
+  #local ltbl_2Spikes = floor (ltbl_Spikes.x);
+  #if (mod (ltbl_2Spikes, 2) = 0) #local ltbl_2Spikes = ltbl_2Spikes / 2; #end
+
+ //----- image functions -----
+  #local LtBl_fn_Source0 = function
   { pigment
-    { image_map
-      { #switch (Type)
-          #case (LTBL_EXR) exr #break
-          #case (LTBL_HDR) hdr #break
-          #else #error concat ("LtBl_Pigment: unknown image type ", str (Type, 0, 3), ".")
-        #end
-        s_Image once
-      }
+    { image_map { LtBl__Image_map (s_Image) once }
       scale <image_width, image_height, 1>
     }
   }
- // the pigment function, for the light bleeding:
-  #local LtBl_fn_Source2 = function
+  #local LtBl_fn_lbSource = function
   { pigment
-    { image_map
-      { #switch (Type)
-          #case (LTBL_EXR) exr #break
-          #case (LTBL_HDR) hdr #break
-        #end
-        s_Image interpolate 2 once
-      }
+    { image_map { LtBl__Image_map (s_Image) interpolate 2 once }
       scale <image_width, image_height, 1>
     }
   }
- // the pigment:
+
+ //----- the falloff function -----
+  #local LTBL_RSPIKE = max (image_width, image_height) * RSpike;
+  // LTBL_SPIKE_MIN ensures that the function tapers to zero at radius:
+  #local LTBL_SPIKE_MIN = 1 / (1 + pow (Tightness, Power));
+  #local LtBl_fn_Spike = function (x)
+  { max (1 / (1 + pow (abs (x / LTBL_RSPIKE) * Tightness, Power)) - LTBL_SPIKE_MIN, 0)
+  }
+
+ //----- luminosity of level 1 spike -----
+  #local LTBL_NOUTER = 4;
+  #local LTBL_NINNER = ceil (sqrt (Tightness) * 2);
+  #local LTBL_INNER = 3/20 * LTBL_RSPIKE;
+  #local LTBL_OUTER = 1/2 * LTBL_RSPIKE;
+  #local ltbl_L1Spike =
+    LtBl__Simpson (LtBl_fn_Spike, 0, LTBL_INNER, LTBL_NINNER)
+  + LtBl__Simpson (LtBl_fn_Spike, LTBL_INNER, LTBL_OUTER, LTBL_NOUTER)
+  + LtBl__Simpson (LtBl_fn_Spike, LTBL_OUTER, LTBL_RSPIKE, LTBL_NOUTER);
+
+ //----- add other spikes -----
+  #local ltbl_Factor = 1;
+  #for (ltbl_L, 2, ltbl_Spikes.y)
+    #local ltbl_Factor = ltbl_Factor + pow (2, ltbl_L - 2) / ltbl_L;
+  #end
+
+ //----- Take reciprocal in order to maintain the original brightness:
+  #local ltbl_LSpike = 1 / (ltbl_L1Spike * ltbl_Factor * ltbl_2Spikes * 2);
+
+ //----- the final pigment -----
   pigment
   { average pigment_map
-    { [ function
-        { LtBl__fn_Cap
-          ( ( LtBl__fn_Skim (LtBl_fn_Source2 (x, y, 0).red)
-              #for (ltbl_Angle, 1, nSpikes)
-                #local ltbl_Unit = vrotate (x, (Rotation + (ltbl_Angle / nSpikes * 360)) * z);
-                #local ltbl_X = ltbl_Unit.x;
-                #local ltbl_Y = ltbl_Unit.y;
-                #for (ltbl_R, 1, ltbl_Rpixels)
-                  + LtBl__fn_Skim (LtBl_fn_Source2 (x - ltbl_X * ltbl_R, y - ltbl_Y * ltbl_R, 0).red)
-                    * LtBl_fn_Falloff (ltbl_R)
+    { #for (ltbl_C, 1, 3)
+        [ function
+          { LtBl__fn_Cap
+            ( ( #for (ltbl_L, 1, ltbl_Spikes.y)
+                  #local ltbl_nRays = ceil (pow (2, ltbl_L - 2)) * ltbl_2Spikes;
+                  #local ltbl_Start = Rotation + (ltbl_L = 1? 0: 90 / ltbl_nRays);
+                  #for (ltbl_Angle, 1, ltbl_nRays)
+                    #local ltbl_Unit = vrotate (x, (ltbl_Start + (ltbl_Angle / ltbl_nRays * 180)) * z);
+                    #local ltbl_X = ltbl_Unit.x;
+                    #local ltbl_Y = ltbl_Unit.y;
+                    #for (ltbl_R, -floor (LTBL_RSPIKE / ltbl_L), floor (LTBL_RSPIKE / ltbl_L))
+                      + LtBl__fn_Skim (LtBl_fn_lbSource (x - ltbl_X * ltbl_R, y - ltbl_Y * ltbl_R, 0).LtBl__Channel (ltbl_C))
+                        * LtBl_fn_Spike (ltbl_R * ltbl_L)
+                    #end
+                  #end
                 #end
-              #end
-            ) * ltbl_Dim
-            + LtBl__fn_Cap (LtBl_fn_Source (x, y, 0).red)
-          )
-        }
-        color_map { [0 rgb 0] [1 red 3] }
-      ]
-      [ function
-        { LtBl__fn_Cap
-          ( ( LtBl__fn_Skim (LtBl_fn_Source2 (x, y, 0).green)
-              #for (ltbl_Angle, 1, nSpikes)
-                #local ltbl_Unit = vrotate (x, (Rotation + (ltbl_Angle / nSpikes * 360)) * z);
-                #local ltbl_X = ltbl_Unit.x;
-                #local ltbl_Y = ltbl_Unit.y;
-                #for (ltbl_R, 1, ltbl_Rpixels)
-                  + LtBl__fn_Skim (LtBl_fn_Source2 (x - ltbl_X * ltbl_R, y - ltbl_Y * ltbl_R, 0).green)
-                    * LtBl_fn_Falloff (ltbl_R)
-                #end
-              #end
-            ) * ltbl_Dim
-            + LtBl__fn_Cap (LtBl_fn_Source (x, y, 0).green)
-          )
-        }
-        color_map { [0 rgb 0] [1 green 3] }
-      ]
-      [ function
-        { LtBl__fn_Cap
-          ( ( LtBl__fn_Skim (LtBl_fn_Source2 (x, y, 0).blue)
-              #for (ltbl_Angle, 1, nSpikes)
-                #local ltbl_Unit = vrotate (x, (Rotation + (ltbl_Angle / nSpikes * 360)) * z);
-                #local ltbl_X = ltbl_Unit.x;
-                #local ltbl_Y = ltbl_Unit.y;
-                #for (ltbl_R, 1, ltbl_Rpixels)
-                  + LtBl__fn_Skim (LtBl_fn_Source2 (x - ltbl_X * ltbl_R, y - ltbl_Y * ltbl_R, 0).blue)
-                    * LtBl_fn_Falloff (ltbl_R)
-                #end
-              #end
-            ) * ltbl_Dim
-            + LtBl__fn_Cap (LtBl_fn_Source (x, y, 0).blue)
-          )
-        }
-        color_map { [0 rgb 0] [1 blue 3] }
-      ]
+              ) * ltbl_LSpike
+              + LtBl__fn_Cap (LtBl_fn_Source0 (x, y, 0).LtBl__Channel (ltbl_C))
+            )
+          }
+          color_map { [0 rgb 0] [1 LtBl__Channel (ltbl_C) 3] }
+        ]
+      #end
     }
   }
 #end
 
-#macro LightBleed (s_Image, Type, nSpikes, Rotation, RSpike, Power, Tightness)
+//--------------------------------------------------------------
+
+#macro LightBleed (s_Image, v_Spikes, Rotation, RSpike, Power, Tightness)
   global_settings { assumed_gamma 1 }
   LtBl_Camera()
   object
   { LtBl_Canvas
-    LtBl_Pigment (s_Image, Type, nSpikes, Rotation, RSpike, Power, Tightness)
+    LtBl_Pigment (s_Image, v_Spikes, Rotation, RSpike, Power, Tightness)
     finish { ambient 0 diffuse 0 emission 1 }
   }
 #end
+
+//--------------------------------------------------------------
 
 #version LightBleed_Inc_Temp;
 #end
