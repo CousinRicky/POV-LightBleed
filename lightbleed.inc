@@ -1,4 +1,4 @@
-/* lightbleed.inc version 2.0-alpha.20260426
+/* lightbleed.inc version 2.0-alpha.20260504
  * Persistence of Vision Raytracer scene description include file
  *
  * Light bleeding of colors in excess of rgb 1.
@@ -9,7 +9,8 @@
  * -----  ----         --------
  * 1.0    2024-Feb-02  Created.
  *        2026-Apr-21  Image type is inferred from filename extension.
- * 2.0    2026-Apr-26  "Filler" spikes are added.
+ *        2026-Apr-26  "Filler" spikes are added.
+ * 2.0    2026-May-04  Debugging...
  */
 #ifndef (LightBleed_Inc_Temp) #declare LightBleed_Inc_Temp = version;
 #version max (3.7, min (3.8, version));
@@ -27,7 +28,7 @@
   #switch (0)
     #case (strcmp (ltbl_Type, ".exr")) exr #break
     #case (strcmp (ltbl_Type, ".hdr")) hdr #break
-    #else #error concat ("LightBleed: ", s_File, ": unsupported image format."
+    #else #error concat ("LightBleed: ", s_File, ": unsupported image format.")
   #end
   s_File
 #end
