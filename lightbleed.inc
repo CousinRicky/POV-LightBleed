@@ -1,16 +1,28 @@
-/* lightbleed.inc version 2.0-alpha.20260504
+/* lightbleed.inc version 2.0-alpha.20260509
  * Persistence of Vision Raytracer scene description include file
  *
  * Light bleeding of colors in excess of rgb 1.
  *
- * Copyright © 2024, 2026 Richard Callwood III.  All rights reserved.
+ * Copyright © 2024, 2026 Richard Callwood III.  Some rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  *
  * Vers.  Date         Comments
  * -----  ----         --------
  * 1.0    2024-Feb-02  Created.
  *        2026-Apr-21  Image type is inferred from filename extension.
  *        2026-Apr-26  "Filler" spikes are added.
- * 2.0    2026-May-04  Debugging...
+ * 2.0    2026-May-09  Debugging...
  */
 #ifndef (LightBleed_Inc_Temp) #declare LightBleed_Inc_Temp = version;
 #version max (3.7, min (3.8, version));
