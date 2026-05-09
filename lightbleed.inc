@@ -103,8 +103,8 @@
 
 //--------------------------------------------------------------
 
-#macro LtBl_Pigment (s_Image, v_Spikes, Rotation, RSpike, Power, Tightness)
-  #local ltbl_Spikes = v_Spikes + <0, 0>;
+#macro LtBl_Pigment (s_Image, uv_Spikes, Rotation, RSpike, Power, Tightness)
+  #local ltbl_Spikes = uv_Spikes + <0, 0>;
   LtBl__Check_counting ("spikes", ltbl_Spikes.x)
   LtBl__Check_counting ("levels", ltbl_Spikes.y)
   LtBl__Check_positive ("RSpike", RSpike)
@@ -186,12 +186,12 @@
 
 //--------------------------------------------------------------
 
-#macro LightBleed (s_Image, v_Spikes, Rotation, RSpike, Power, Tightness)
+#macro LightBleed (s_Image, uv_Spikes, Rotation, RSpike, Power, Tightness)
   global_settings { assumed_gamma 1 }
   LtBl_Camera()
   object
   { LtBl_Canvas
-    LtBl_Pigment (s_Image, v_Spikes, Rotation, RSpike, Power, Tightness)
+    LtBl_Pigment (s_Image, uv_Spikes, Rotation, RSpike, Power, Tightness)
     finish { ambient 0 diffuse 0 emission 1 }
   }
 #end
